@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Security fixes from the Hermes plugin catalog review.
+
+- **Behavior change:** calling or texting a number that is neither your verified
+  phone nor in `CLAWTALK_ALLOWED_RECIPIENTS` now needs approval, and is blocked
+  in turns that started on ClawTalk.
+- **Behavior change:** `CLAWTALK_SERVER` must be `clawdtalk.com`, one of its
+  subdomains, or localhost. Other hosts no longer receive the API key.
+- The REST client refuses cross-origin redirects, and the WebSocket refuses all
+  redirects.
+- `CLAWTALK_*` settings are read through the Hermes profile secret scope, and
+  the API key is no longer copied into `PlatformConfig.extra`.
+- The voice turn prompt no longer tells the agent to skip approval.
+- Data and log paths follow the active Hermes profile.
+- `aiohttp` is bounded to `<4`.
+
 ## 0.1.0
 
 Initial release: a Python port of

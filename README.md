@@ -18,7 +18,7 @@ Docker, and on a laptop, with no inbound port, tunnel, or public URL.
 
 ```bash
 git clone https://github.com/team-telnyx/clawtalk-plugin-hermes \
-  ~/.hermes/plugins/clawtalk
+  "${HERMES_HOME:-$HOME/.hermes}/plugins/clawtalk"
 
 hermes plugins enable clawtalk
 ```
@@ -31,7 +31,7 @@ Then set your API key (get one at
 enable the platform:
 
 ```bash
-export CLAWTALK_API_KEY=ct_live_...
+hermes config set CLAWTALK_API_KEY ct_live_...
 hermes gateway
 ```
 
@@ -85,6 +85,7 @@ gateway:
 | `CLAWTALK_AUTO_CONNECT` | `true` | Open the socket at gateway start |
 | `CLAWTALK_SMS_MAX_CHARS` | `300` | Hard cap on SMS replies |
 | `CLAWTALK_ALLOWED_USERS` | — | Local allowlist of E.164 senders (see below) |
+| `CLAWTALK_ALLOWED_RECIPIENTS` | (none) | Numbers the agent may call or text without approval (see below) |
 | `CLAWTALK_ALLOW_ALL_USERS` | — | Allow every sender the server delivers |
 | `CLAWTALK_HOME_CHANNEL` | — | Cron delivery target, e.g. `sms:+15551234567` |
 | `CLAWTALK_MISSIONS_ENABLED` | `true` | Register the eleven mission tools |
@@ -234,15 +235,28 @@ If you want a **local** allowlist on top of that, set `CLAWTALK_ALLOWED_USERS`.
 That turns the flag off and hands authorization back to the gateway, which will
 then enforce your list.
 
+**Outbound recipients are gated.** `clawtalk_call`, `clawtalk_sms`, and
+`clawtalk_mission_schedule` run without asking only when the number is your
+verified phone (from `GET /v1/me`) or is listed in
+`CLAWTALK_ALLOWED_RECIPIENTS` (comma-separated E.164, also readable from
+`plugins.entries.clawtalk.settings.allowed_recipients` in `config.yaml`). Any other
+number goes to Hermes' approval prompt, which shows the message, greeting, or
+media the tool will send. Your Hermes settings still apply there: the default
+refuses the send when nobody can answer, while `approvals.mode: off` or
+`approvals.cron_mode: approve` let it through. In a turn that started on
+ClawTalk an unlisted number is blocked without a prompt, so list the numbers
+you want to reach from a call or text.
+
 Other notes:
 
 - Inbound events are dispatched with `allow_gateway_control=False`, so a caller
   or texter can never resolve a gateway slash command such as `/restart`.
 - `ws.log` redacts `api_key`, `apiKey`, `authorization`, `token`, and `secret`
   at any depth, rotates at 5 MB, and never logs its own tail requests.
-- `hermes clawtalk doctor` refuses a non-HTTPS server, or one whose *hostname*
-  does not contain `clawtalk`/`clawdtalk` — your API key travels in every
-  request, so a crafted server URL is a credential-exfiltration path.
+- The API key is sent only to `clawdtalk.com` and its subdomains over HTTPS
+  (plain HTTP is allowed for localhost). The REST client, the WebSocket, and
+  `hermes clawtalk doctor` share that check. The client refuses cross-origin
+  redirects and the WebSocket refuses all redirects.
 - The plugin never enables `allow_gateway_injection` or overrides a built-in
   tool.
 

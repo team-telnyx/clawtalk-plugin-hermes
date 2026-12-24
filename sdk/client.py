@@ -20,7 +20,9 @@ import logging
 import urllib.error
 import urllib.request
 from typing import Any
+from urllib.parse import urlsplit
 
+from ..config import validate_server_url
 from .errors import ApiError
 from .namespaces import (
     ApprovalsNamespace,
@@ -42,6 +44,21 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT_S = 30.0
 
 
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    parts = urlsplit(url)
+    default_port = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname, parts.port or default_port
+
+
+class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only within one origin, so the API key stays there."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _origin(newurl) != _origin(req.full_url):
+            return None  # surfaces as an HTTPError carrying the 3xx status
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class ClawTalkClient:
     """Thin, typed-ish REST client with one namespace per server resource."""
 
@@ -56,7 +73,8 @@ class ClawTalkClient:
     ) -> None:
         self._base_url = server.rstrip("/")
         self._timeout_s = timeout_s
-        self._opener = opener or urllib.request.build_opener()
+        self._opener = opener or urllib.request.build_opener(_SameOriginRedirect())
+        self._server_error = validate_server_url(self._base_url)
         self._headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -92,6 +110,9 @@ class ClawTalkClient:
             ApiError: on timeout, transport failure, non-2xx status, or a
                 body that is not valid JSON.
         """
+        if self._server_error:
+            raise ApiError(0, f"Refusing to send the API key: {self._server_error}")
+
         url = f"{self._base_url}{endpoint}"
         payload = None if body is None else json.dumps(body).encode("utf-8")
 

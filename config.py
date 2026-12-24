@@ -18,6 +18,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 DEFAULT_SERVER = "https://clawdtalk.com"
 DEFAULT_OWNER_NAME = "there"
@@ -34,8 +35,46 @@ DEFAULT_VOICE_CONTEXT = (
     "If you need to convey multiple points, use conversational transitions."
 )
 
+#: The API key travels to this domain (and its subdomains) only.
+SERVER_DOMAIN = "clawdtalk.com"
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
 _TRUTHY = {"1", "true", "yes", "on"}
 _FALSY = {"0", "false", "no", "off"}
+
+
+def env_value(name: str) -> str | None:
+    """Read a setting through the active Hermes profile's secret scope."""
+    try:
+        from agent.secret_scope import UnscopedSecretError, get_secret
+    except ImportError:  # standalone: tests and tooling without Hermes
+        return os.getenv(name)
+    try:
+        return get_secret(name)
+    except UnscopedSecretError:
+        # Plugin load runs before any profile scope exists, and there the
+        # process environment is the default profile's own.
+        return os.getenv(name)
+
+
+def validate_server_url(url: str) -> str | None:
+    """Return why *url* must not receive the API key, or ``None`` if it may.
+
+    The key travels in every request, so a mistyped or attacker-supplied
+    server URL is a credential-exfiltration path.
+    """
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return "Invalid URL format."
+    if host in _LOOPBACK_HOSTS and parsed.scheme in ("http", "https"):
+        return None  # local development
+    if parsed.scheme != "https":
+        return "Server URL must use HTTPS."
+    if host != SERVER_DOMAIN and not host.endswith(f".{SERVER_DOMAIN}"):
+        return f"Server hostname must be {SERVER_DOMAIN} or a subdomain of it."
+    return None
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -107,6 +146,9 @@ class ClawTalkConfig:
     # Local allowlist of E.164 senders. Empty means "trust ClawTalk's
     # server-side gating" (see ClawTalkAdapter.authorization_is_upstream).
     allowed_users: tuple[str, ...] = ()
+    # E.164 numbers the agent may call or text without approval, besides the
+    # account owner's verified number (see recipients.py).
+    allowed_recipients: tuple[str, ...] = ()
 
     @property
     def has_api_key(self) -> bool:
@@ -140,6 +182,15 @@ def _plugin_cfg_reader(ctx: Any) -> Callable[[str, Any], Any]:
     return _get
 
 
+def _as_tuple(raw: Any) -> tuple[str, ...]:
+    """Accept a comma-separated string or a YAML list."""
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list | tuple):
+        return ()
+    return tuple(str(part).strip() for part in raw if str(part).strip())
+
+
 def load_config(
     extra: Mapping[str, Any] | None = None,
     ctx: Any = None,
@@ -153,9 +204,9 @@ def load_config(
     plugin_cfg = _plugin_cfg_reader(ctx)
 
     def pick(env_name: str, extra_key: str, plugin_key: str, default: Any = None) -> Any:
-        env_value = os.getenv(env_name)
-        if env_value not in (None, ""):
-            return env_value
+        value = env_value(env_name)
+        if value not in (None, ""):
+            return value
         if extra.get(extra_key) not in (None, ""):
             return extra[extra_key]
         return plugin_cfg(plugin_key, default)
@@ -200,7 +251,7 @@ def load_config(
 
     missions_enabled = _as_bool(
         _first_set(
-            os.getenv("CLAWTALK_MISSIONS_ENABLED"),
+            env_value("CLAWTALK_MISSIONS_ENABLED"),
             missions_extra.get("enabled"),
             plugin_cfg("missions.enabled", None),
         ),
@@ -208,7 +259,7 @@ def load_config(
     )
     observer_enabled = missions_enabled and _as_bool(
         _first_set(
-            os.getenv("CLAWTALK_MISSION_OBSERVER_ENABLED"),
+            env_value("CLAWTALK_MISSION_OBSERVER_ENABLED"),
             observer_extra.get("enabled"),
             plugin_cfg("missions.observer.enabled", None),
         ),
@@ -216,7 +267,7 @@ def load_config(
     )
     interval_s = _as_float(
         _first_set(
-            os.getenv("CLAWTALK_MISSION_OBSERVER_INTERVAL_S"),
+            env_value("CLAWTALK_MISSION_OBSERVER_INTERVAL_S"),
             observer_extra.get("interval_s"),
             plugin_cfg("missions.observer.interval_s", None),
         ),
@@ -224,7 +275,7 @@ def load_config(
     )
     cooldown_s = _as_float(
         _first_set(
-            os.getenv("CLAWTALK_MISSION_COOLDOWN_S"),
+            env_value("CLAWTALK_MISSION_COOLDOWN_S"),
             observer_extra.get("cooldown_s"),
             plugin_cfg("missions.observer.cooldown_s", None),
         ),
@@ -238,13 +289,10 @@ def load_config(
         missions_extra.get("default_model"), plugin_cfg("missions.default_model", None)
     )
 
-    raw_allowed = pick("CLAWTALK_ALLOWED_USERS", "allowed_users", "allowed_users", None)
-    if isinstance(raw_allowed, str):
-        allowed = tuple(part.strip() for part in raw_allowed.split(",") if part.strip())
-    elif isinstance(raw_allowed, list | tuple):
-        allowed = tuple(str(part).strip() for part in raw_allowed if str(part).strip())
-    else:
-        allowed = ()
+    allowed = _as_tuple(pick("CLAWTALK_ALLOWED_USERS", "allowed_users", "allowed_users", None))
+    recipients = _as_tuple(
+        pick("CLAWTALK_ALLOWED_RECIPIENTS", "allowed_recipients", "allowed_recipients", None)
+    )
 
     return ClawTalkConfig(
         api_key=api_key,
@@ -266,4 +314,5 @@ def load_config(
             ),
         ),
         allowed_users=allowed,
+        allowed_recipients=recipients,
     )

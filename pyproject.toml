@@ -15,7 +15,7 @@ keywords = ["hermes", "hermes-agent", "clawtalk", "telnyx", "voice", "sms"]
 
 # aiohttp is the only runtime dependency and Hermes already ships it. The REST
 # SDK deliberately uses urllib so tool handlers work on any thread or loop.
-dependencies = ["aiohttp>=3.9"]
+dependencies = ["aiohttp>=3.9,<4"]
 
 [project.optional-dependencies]
 # ruff is pinned to a minor range on purpose: new lint rules ship in minor

@@ -27,6 +27,10 @@ class FakeCtx:
         self.cli: list[str] = []
         self.commands: list[str] = []
         self.skills: list[str] = []
+        self.hooks: list[str] = []
+
+    def register_hook(self, name: str, _callback: Any) -> None:
+        self.hooks.append(name)
 
     def get_config(self, _key: str, default: Any = None) -> Any:
         return default

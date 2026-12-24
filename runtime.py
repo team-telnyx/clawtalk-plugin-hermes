@@ -84,6 +84,16 @@ def set_plugin_context(ctx: Any) -> None:
         reset_runtime()
 
 
+def hermes_home() -> Path:
+    """The active profile's home (``HERMES_HOME`` when standalone)."""
+    try:
+        from hermes_constants import get_hermes_home
+    except ImportError:
+        env = os.getenv("HERMES_HOME")
+        return Path(env).expanduser() if env else Path.home() / ".hermes"
+    return Path(get_hermes_home())
+
+
 def resolve_data_dir() -> Path:
     """Where ``ws.log`` and ``missions_state.json`` live.
 
@@ -99,10 +109,7 @@ def resolve_data_dir() -> Path:
     if data_dir:
         return Path(data_dir)
 
-    hermes_home = os.getenv("HERMES_HOME") or os.path.join(
-        os.path.expanduser("~"), ".hermes"
-    )
-    return Path(hermes_home) / "plugin-data" / "clawtalk"
+    return hermes_home() / "plugin-data" / "clawtalk"
 
 
 def build_runtime(

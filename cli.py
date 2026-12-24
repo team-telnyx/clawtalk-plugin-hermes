@@ -13,19 +13,18 @@ is running it.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
+from .config import validate_server_url
 from .runtime import get_runtime
 from .version import __version__
 
 __all__ = ["handle_clawtalk_cli", "setup_clawtalk_cli"]
 
 DOCS_URL = "https://clawdtalk.com/docs/plugin"
-SERVER_PATTERN = ("clawtalk", "clawdtalk")
 
 GREEN = "\033[0;32m"
 YELLOW = "\033[1;33m"
@@ -54,31 +53,6 @@ def _mask_key(key: str) -> str:
     if len(key) < 12:
         return "****"
     return f"{key[:4]}...{key[-4:]}"
-
-
-def validate_server_url(url: str) -> str | None:
-    """Reject anything that is not an HTTPS ClawTalk host.
-
-    The API key travels in every request, so a mistyped or attacker-supplied
-    server URL is a credential-exfiltration path. Checking the *hostname*
-    (not the whole URL) is what stops ``https://evil.example/?clawtalk``.
-    """
-    from urllib.parse import urlparse
-
-    if not url.startswith("https://"):
-        # localhost over http is a legitimate development setup.
-        if url.startswith("http://127.0.0.1") or url.startswith("http://localhost"):
-            return None
-        return "Server URL must use HTTPS."
-
-    try:
-        hostname = (urlparse(url).hostname or "").lower()
-    except ValueError:
-        return "Invalid URL format."
-
-    if not any(marker in hostname for marker in SERVER_PATTERN):
-        return "Server hostname must contain 'clawtalk' or 'clawdtalk'."
-    return None
 
 
 # -- argparse wiring -------------------------------------------------------
@@ -267,15 +241,13 @@ def _cmd_logs(args: Namespace) -> int:
 
 def _find_ws_log() -> Path | None:
     """Return the most recently written candidate log file."""
-    from .runtime import resolve_data_dir
+    from .runtime import hermes_home, resolve_data_dir
 
-    hermes_home = Path(
-        os.getenv("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")
-    )
+    home = hermes_home()
     candidates = [
         resolve_data_dir() / "ws.log",
-        hermes_home / "plugin-data" / "clawtalk" / "ws.log",
-        hermes_home / "ws.log",
+        home / "plugin-data" / "clawtalk" / "ws.log",
+        home / "ws.log",
     ]
 
     best: tuple[float, Path] | None = None

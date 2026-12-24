@@ -34,6 +34,9 @@ provides_tools:
   - clawtalk_assistants
   - clawtalk_insights
 
+provides_hooks:
+  - pre_tool_call
+
 requires_env:
   - name: CLAWTALK_API_KEY
     description: "ClawTalk API key (get one at https://clawdtalk.com/portal/dashboard)"
@@ -61,6 +64,10 @@ optional_env:
   - name: CLAWTALK_ALLOWED_USERS
     description: "Comma-separated E.164 numbers allowed to reach the agent. Set this to enforce a LOCAL allowlist on top of ClawTalk's server-side gating."
     prompt: "Allowed callers (comma-separated)"
+    password: false
+  - name: CLAWTALK_ALLOWED_RECIPIENTS
+    description: "Comma-separated E.164 numbers the agent may call or text without approval, besides your own verified number"
+    prompt: "Allowed recipients (comma-separated)"
     password: false
   - name: CLAWTALK_ALLOW_ALL_USERS
     description: "Set true to allow every caller/sender the ClawTalk server delivers"

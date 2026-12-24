@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from . import wire
-from .config import ClawTalkConfig
+from .config import ClawTalkConfig, validate_server_url
 from .errors import WebSocketError
 from .version import __version__
 from .ws_logger import WsLogger
@@ -203,12 +203,26 @@ class WebSocketService:
     async def _connect_once(self) -> None:
         import aiohttp
 
+        refused = validate_server_url(self._config.server)
+        if refused:
+            self._fatal_error = f"Refusing to send the API key: {refused}"
+            self._stopped = True
+            raise WebSocketError("WS_SERVER_REFUSED", self._fatal_error)
+
         url = self._config.ws_url
         logger.info("[clawtalk] connecting to %s", url)
 
         # The socket is meant to stay open indefinitely, so bound only the
         # connect phase - a total timeout would tear down a healthy session.
+        # The auth frame carries the API key, so a redirect must not move the
+        # socket to another host: refuse all of them.
+        async def refuse_redirect(*_args: Any) -> None:
+            raise WebSocketError("WS_REDIRECT_REFUSED", "Server redirected the WebSocket")
+
+        trace = aiohttp.TraceConfig()
+        trace.on_request_redirect.append(refuse_redirect)
         self._session = aiohttp.ClientSession(
+            trace_configs=[trace],
             trust_env=True,
             timeout=aiohttp.ClientTimeout(total=None, sock_connect=CONNECT_TIMEOUT_S),
         )

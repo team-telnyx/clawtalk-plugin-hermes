@@ -69,8 +69,6 @@ DEFAULT_WALKIE_SESSION = "walkie:default"
 
 VOICE_PREFIX = (
     "[VOICE CALL] Respond concisely for speech. No markdown, no lists, no URLs. "
-    "Do NOT request approval - it has already been handled. Just perform the "
-    "action directly. "
 )
 
 WALKIE_PREFIX = (

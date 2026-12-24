@@ -19,7 +19,6 @@ including ``hermes chat``, which never touches a gateway platform.
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -71,22 +70,26 @@ def _env_enablement() -> dict[str, Any] | None:
 
     Without this, an env-only setup would not show up in
     ``hermes gateway status`` until the adapter had already been constructed.
+
+    The API key is deliberately left out: ``load_config`` reads it from the
+    profile's secret scope, so it never sits in ``PlatformConfig.extra``.
     """
-    api_key = os.getenv("CLAWTALK_API_KEY")
-    if not api_key:
+    from .config import env_value
+
+    if not env_value("CLAWTALK_API_KEY"):
         return None
 
-    extra: dict[str, Any] = {"api_key": api_key}
+    extra: dict[str, Any] = {}
     for env_name, key in (
         ("CLAWTALK_SERVER", "server"),
         ("CLAWTALK_OWNER_NAME", "owner_name"),
         ("CLAWTALK_AGENT_NAME", "agent_name"),
         ("CLAWTALK_GREETING", "greeting"),
     ):
-        value = os.getenv(env_name)
+        value = env_value(env_name)
         if value:
             extra[key] = value
-    return extra
+    return extra or None
 
 
 def _parse_target_ref(target_ref: str):
@@ -171,6 +174,7 @@ def register(ctx: Any) -> None:
 
     _register_platform(ctx)
     _register_tools(ctx, config)
+    _register_hooks(ctx)
     _register_cli(ctx)
     _register_command(ctx)
     _register_skills(ctx)
@@ -207,6 +211,12 @@ def _register_tools(ctx: Any, config: Any) -> None:
 
     count = register_tools(ctx, include_missions=config.missions.enabled)
     logger.info("[clawtalk] registered %d agent tools", count)
+
+
+def _register_hooks(ctx: Any) -> None:
+    from .recipients import require_recipient_approval
+
+    ctx.register_hook("pre_tool_call", require_recipient_approval)
 
 
 def _register_cli(ctx: Any) -> None:
